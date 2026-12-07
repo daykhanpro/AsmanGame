@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private class Obj(var x: Float, var y: Float, val v: Float, var dead: Boolean = false)
+private class Obj(var x: Float, var y: Float, val v: Float, var dead: Boolean = false, val kind: Int = 0, var hp: Int = 1, var dx: Float = 0f)
 private class Star(val x: Float, var y: Float, val v: Float)
 
 private class Bit(var x: Float, var y: Float, val dx: Float, val dy: Float, var life: Float)
@@ -48,6 +48,9 @@ private class Game {
     var started = false
     val bits = mutableListOf<Bit>()
     var shake = 0f
+    var twin = 0f
+    var shield = false
+    val items = mutableListOf<Obj>()
     private var rest = 0f
     private var wait = 0f
     private var spawn = 1f
@@ -58,7 +61,7 @@ private class Game {
 
     fun start() {
         ship = 74f; score = 0; lives = 3; wait = 0f; spawn = 1f
-        shots.clear(); foes.clear(); bits.clear(); shake = 0f; started = true
+        shots.clear(); foes.clear(); bits.clear(); items.clear(); twin = 0f; shield = false; shake = 0f; started = true
     }
 
     fun move(dx: Float) {
@@ -84,22 +87,56 @@ private class Game {
         if (!playing) return
         wait -= dt
         spawn -= dt
-        if (wait <= 0) { shots += Obj(ship + 5, 214f, 180f); wait = 0.25f }
+        twin -= dt
+        if (wait <= 0) {
+            if (twin > 0) {
+                shots += Obj(ship + 1, 214f, 180f)
+                shots += Obj(ship + 9, 214f, 180f)
+            } else shots += Obj(ship + 5, 214f, 180f)
+            wait = 0.25f
+        }
+        items.forEach {
+            it.y += it.v * dt
+            if (it.x < ship + 12 && it.x + 8 > ship && it.y + 8 > 220 && it.y < 230) {
+                it.dead = true
+                if (it.kind == 0) twin = 8f else shield = true
+            }
+        }
+        items.removeAll { it.dead || it.y > 240 }
         if (spawn <= 0) {
-            foes += Obj(Random.nextFloat() * 148, -8f, 25 + minOf(score / 10f, 60f))
+            val roll = Random.nextInt(100)
+            val kind = if (score >= 150 && roll < 20) 2 else if (score >= 50 && roll < 50) 1 else 0
+            val speed = 25 + minOf(score / 10f, 60f)
+            foes += Obj(
+                Random.nextFloat() * 148, -8f, if (kind == 2) speed * 0.6f else speed,
+                kind = kind, hp = if (kind == 2) 3 else 1, dx = if (kind == 1) 45f else 0f
+            )
             spawn = maxOf(0.35f, 1.1f - score / 600f)
         }
         shots.forEach { it.y -= it.v * dt }
         for (f in foes) {
             f.y += f.v * dt
+            f.x += f.dx * dt
+            if (f.x < 0 || f.x > 148) {
+                f.x = f.x.coerceIn(0f, 148f)
+                f.dx = -f.dx
+            }
             for (s in shots) {
                 if (!f.dead && !s.dead && s.x < f.x + 12 && s.x + 2 > f.x && s.y < f.y + 8 && s.y + 6 > f.y) {
-                    f.dead = true; s.dead = true; score += 10; boom(f.x + 6, f.y + 4)
+                    s.dead = true
+                    if (--f.hp <= 0) {
+                        f.dead = true
+                        score += if (f.kind == 2) 30 else if (f.kind == 1) 20 else 10
+                        boom(f.x + 6, f.y + 4)
+                        if (Random.nextInt(100) < 15) items += Obj(f.x + 2, f.y, 40f, kind = Random.nextInt(2))
+                    }
                 }
             }
             val crash = ship < f.x + 12 && ship + 12 > f.x && f.y + 8 > 220
             if (!f.dead && (crash || f.y > 232)) {
-                f.dead = true; lives--; shake = 0.3f; boom(f.x + 6, minOf(f.y + 4, 232f))
+                f.dead = true
+                if (shield) shield = false else lives--
+                shake = 0.3f; boom(f.x + 6, minOf(f.y + 4, 232f))
                 if (lives <= 0) rest = 0.8f
             }
         }
@@ -164,9 +201,18 @@ private fun GameScreen() {
                             px(0xFF7EE0FF, x + 3, 223f, 6f, 4f)
                             px(0xFF7EE0FF, x, 227f, 12f, 3f)
                             game.shots.forEach { px(0xFFFFE066, it.x, it.y, 2f, 6f) }
+                            if (game.shield) px(0xFF66FFB2, x - 2, 217f, 16f, 2f)
+                            game.items.forEach {
+                                px(if (it.kind == 0) 0xFFFFE066 else 0xFF66FFB2, it.x, it.y, 8f, 8f)
+                                if (it.kind == 0) {
+                                    px(0xFF05061A, it.x + 2, it.y + 2, 1f, 4f)
+                                    px(0xFF05061A, it.x + 5, it.y + 2, 1f, 4f)
+                                } else px(0xFF05061A, it.x + 3, it.y + 3, 2f, 2f)
+                            }
                             game.foes.forEach {
-                                px(0xFFFF6B8B, it.x + 2, it.y, 8f, 2f)
-                                px(0xFFFF6B8B, it.x, it.y + 2, 12f, 4f)
+                                val c = when (it.kind) { 1 -> 0xFFC58BFF; 2 -> 0xFFFF8A3D; else -> 0xFFFF6B8B }
+                                px(c, it.x + 2, it.y, 8f, 2f)
+                                px(c, it.x, it.y + 2, 12f, 4f)
                                 px(0xFF05061A, it.x + 3, it.y + 3, 2f, 2f)
                                 px(0xFF05061A, it.x + 7, it.y + 3, 2f, 2f)
                             }
