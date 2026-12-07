@@ -3,6 +3,12 @@ package tm.yyldyz.game
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.SoundPool
+import android.content.Context
+import java.io.File
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -38,7 +44,7 @@ private var activeGame: Game? = null
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Sfx.init()
+        Sfx.init(this)
         enableEdgeToEdge()
         setContent { MaterialTheme(colorScheme = darkColorScheme()) { GameScreen() } }
     }
@@ -65,7 +71,8 @@ private const val S_LEVEL = 5
 
 private object Sfx {
     private const val RATE = 22050
-    private val tracks = HashMap<Int, AudioTrack>()
+    private var pool: SoundPool? = null
+    private val ids = HashMap<Int, Int>()
 
     private fun build(f1: Float, f2: Float, ms: Int, noise: Boolean, square: Boolean, vol: Float): ShortArray {
         val n = RATE * ms / 1000
@@ -85,54 +92,52 @@ private object Sfx {
         return out
     }
 
-    private fun add(id: Int, data: ShortArray) {
+    private fun wav(data: ShortArray): ByteArray {
+        val bb = ByteBuffer.allocate(44 + data.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        bb.put("RIFF".toByteArray()); bb.putInt(36 + data.size * 2)
+        bb.put("WAVE".toByteArray()); bb.put("fmt ".toByteArray())
+        bb.putInt(16); bb.putShort(1); bb.putShort(1)
+        bb.putInt(RATE); bb.putInt(RATE * 2); bb.putShort(2); bb.putShort(16)
+        bb.put("data".toByteArray()); bb.putInt(data.size * 2)
+        data.forEach { bb.putShort(it) }
+        return bb.array()
+    }
+
+    private fun add(ctx: Context, id: Int, data: ShortArray) {
         try {
-            val t = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(RATE)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(data.size * 2)
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .build()
-            t.write(data, 0, data.size)
-            tracks[id] = t
+            val f = File(ctx.cacheDir, "sfx_$id.wav")
+            f.writeBytes(wav(data))
+            ids[id] = pool!!.load(f.absolutePath, 1)
         } catch (e: Exception) {
         }
     }
 
-    fun init() {
-        if (tracks.isNotEmpty()) return
-        add(S_SHOOT, build(1200f, 700f, 50, false, true, 0.12f))
-        add(S_BOOM, build(0f, 0f, 220, true, false, 0.35f))
-        add(S_HURT, build(200f, 80f, 250, false, true, 0.3f))
-        add(S_POWER, build(500f, 1200f, 180, false, false, 0.3f))
-        add(S_BOSS, build(120f, 60f, 700, false, true, 0.3f))
-        add(S_LEVEL, build(600f, 1400f, 400, false, false, 0.3f))
+    fun init(ctx: Context) {
+        if (pool != null) return
+        pool = SoundPool.Builder().setMaxStreams(8)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            ).build()
+        add(ctx, S_SHOOT, build(1200f, 700f, 50, false, true, 0.12f))
+        add(ctx, S_BOOM, build(0f, 0f, 220, true, false, 0.35f))
+        add(ctx, S_HURT, build(200f, 80f, 250, false, true, 0.3f))
+        add(ctx, S_POWER, build(500f, 1200f, 180, false, false, 0.3f))
+        add(ctx, S_BOSS, build(120f, 60f, 700, false, true, 0.3f))
+        add(ctx, S_LEVEL, build(600f, 1400f, 400, false, false, 0.3f))
     }
 
     fun play(id: Int) {
-        val t = tracks[id] ?: return
-        try {
-            t.stop()
-            t.reloadStaticData()
-            t.play()
-        } catch (e: Exception) {
-        }
+        val sid = ids[id] ?: return
+        try { pool?.play(sid, 1f, 1f, 1, 0, 1f) } catch (e: Exception) { }
     }
 
     fun release() {
-        tracks.values.forEach { try { it.release() } catch (e: Exception) { } }
-        tracks.clear()
+        try { pool?.release() } catch (e: Exception) { }
+        pool = null
+        ids.clear()
     }
 }
 
@@ -143,8 +148,9 @@ private class Obj(
 )
 
 private class Boss(var x: Float, var y: Float, val maxHp: Int, var hp: Int, var dx: Float, var fire: Float)
-private class Star(val x: Float, var y: Float, val v: Float)
-private class Bit(var x: Float, var y: Float, val dx: Float, val dy: Float, var life: Float)
+private class Star(val x: Float, var y: Float, val v: Float, val size: Float, val alpha: Float)
+private class Bit(var x: Float, var y: Float, val dx: Float, val dy: Float, var life: Float,
+                  val color: Long = 0xFFFFB347, val maxLife: Float = life, val size: Float = 2f)
 
 private val BG = longArrayOf(0xFF05061A, 0xFF12062A, 0xFF04201A, 0xFF2A0A0A, 0xFF0A1A33)
 private val STAR = longArrayOf(0xFF6D73B8, 0xFFB88DFF, 0xFF6FD8B0, 0xFFFF9A7A, 0xFF7EC8FF)
@@ -166,6 +172,9 @@ private class Game {
     var bannerT = 0f
     val bits = mutableListOf<Bit>()
     var shake = 0f
+    var flash = 0f
+    var muzzle = 0f
+    var time = 0f
     var twin = 0f
     var rapid = 0f
     var shield = false
@@ -179,13 +188,19 @@ private class Game {
     val shots = mutableListOf<Obj>()
     val foes = mutableListOf<Obj>()
     val foeShots = mutableListOf<Obj>()
-    val stars = List(40) { Star(Random.nextFloat() * 160, Random.nextFloat() * 240, 10 + Random.nextFloat() * 30) }
+    val stars = List(60) { i ->
+        when (i % 3) {
+            0 -> Star(Random.nextFloat() * 160, Random.nextFloat() * 240, 8f + Random.nextFloat() * 6, 1f, 0.35f)
+            1 -> Star(Random.nextFloat() * 160, Random.nextFloat() * 240, 20f + Random.nextFloat() * 10, 1f, 0.7f)
+            else -> Star(Random.nextFloat() * 160, Random.nextFloat() * 240, 45f + Random.nextFloat() * 20, 2f, 1f)
+        }
+    }
     val playing get() = started && lives > 0 && !paused
 
     fun start() {
         ship = 74f; score = 0; lives = 3; wait = 0f; spawn = 1f; rest = 0f
         shots.clear(); foes.clear(); bits.clear(); items.clear(); foeShots.clear()
-        twin = 0f; rapid = 0f; shield = false; shake = 0f
+        twin = 0f; rapid = 0f; shield = false; shake = 0f; flash = 0f; muzzle = 0f
         boss = null; bossLvl = 0; nextBoss = 200; newRecord = false
         paused = false; started = true
         banner = "Dereje 1"; bannerT = 1.5f
@@ -203,14 +218,18 @@ private class Game {
     }
 
     private fun boom(x: Float, y: Float) {
-        repeat(14) {
-            bits += Bit(x, y, Random.nextFloat() * 100 - 50, Random.nextFloat() * 100 - 50, 0.5f)
+        val cols = longArrayOf(0xFFFFE066, 0xFFFFB347, 0xFFFF6B3D, 0xFFFFFFFF)
+        repeat(22) {
+            val l = 0.4f + Random.nextFloat() * 0.5f
+            bits += Bit(x, y, Random.nextFloat() * 120 - 60, Random.nextFloat() * 120 - 60, l,
+                cols[Random.nextInt(cols.size)], l, 1f + Random.nextFloat() * 2f)
         }
     }
 
     private fun hurt(x: Float, y: Float) {
         if (shield) shield = false else lives--
         shake = 0.3f
+        flash = 0.35f
         boom(x, y)
         sfx(S_HURT)
         if (lives <= 0) {
@@ -295,6 +314,9 @@ private class Game {
         if (paused) return
         rest -= dt
         shake = maxOf(0f, shake - dt)
+        flash = maxOf(0f, flash - dt)
+        muzzle = maxOf(0f, muzzle - dt)
+        time += dt
         bannerT = maxOf(0f, bannerT - dt)
         bits.forEach { it.x += it.dx * dt; it.y += it.dy * dt; it.life -= dt }
         bits.removeAll { it.life <= 0 }
@@ -304,12 +326,14 @@ private class Game {
         spawn -= dt
         twin -= dt
         rapid -= dt
+        if (Random.nextInt(100) < 70) bits += Bit(ship + 5f + Random.nextFloat() * 2f, 228f, Random.nextFloat() * 8 - 4, 30f + Random.nextFloat() * 20, 0.25f, 0xFFFF9A3D, 0.25f, 1.5f)
         if (wait <= 0) {
             if (twin > 0) {
                 shots += Obj(ship + 1, 214f, 180f)
                 shots += Obj(ship + 9, 214f, 180f)
             } else shots += Obj(ship + 5, 214f, 180f)
             wait = if (rapid > 0) 0.12f else 0.25f
+            muzzle = 0.06f
             sfx(S_SHOOT)
         }
         for (m in items) {
@@ -403,6 +427,9 @@ private class Game {
 private fun DrawScope.px(c: Long, x: Float, y: Float, w: Float, h: Float) =
     drawRect(Color(c), Offset(x, y), Size(w, h))
 
+private fun DrawScope.pxA(c: Long, a: Float, x: Float, y: Float, w: Float, h: Float) =
+    drawRect(Color(c).copy(alpha = a), Offset(x, y), Size(w, h))
+
 @Composable
 private fun GameScreen() {
     val ctx = LocalContext.current
@@ -466,14 +493,30 @@ private fun GameScreen() {
                         px(BG[pal], 0f, 0f, 160f, 240f)
                         val q = if (game.shake > 0) Random.nextFloat() * 4 - 2 else 0f
                         translate(q, -q) {
-                            game.stars.forEach { px(STAR[pal], it.x, it.y, 1f, 1f) }
+                            game.stars.forEach { pxA(STAR[pal], it.alpha, it.x, it.y, it.size, it.size) }
                             if (game.started) {
                                 val x = game.ship
-                                px(0xFF7EE0FF, x + 5, 220f, 2f, 3f)
-                                px(0xFF7EE0FF, x + 3, 223f, 6f, 4f)
+                                val fl = 3f + Random.nextFloat() * 4f
+                                px(0xFFFF6B3D, x + 4, 230f, 4f, fl)
+                                px(0xFFFFE066, x + 5, 230f, 2f, fl * 0.6f)
+                                px(0xFF7EE0FF, x + 5, 218f, 2f, 3f)
+                                px(0xFF7EE0FF, x + 4, 221f, 4f, 3f)
+                                px(0xFFBFF3FF, x + 3, 224f, 6f, 3f)
                                 px(0xFF7EE0FF, x, 227f, 12f, 3f)
+                                px(0xFF3AA8D8, x, 224f, 2f, 3f)
+                                px(0xFF3AA8D8, x + 10, 224f, 2f, 3f)
+                                px(0xFF05061A, x + 5, 223f, 2f, 2f)
+                                if (game.muzzle > 0f) {
+                                    pxA(0xFFFFFFFF, 0.9f, x + 3, 212f, 6f, 6f)
+                                    pxA(0xFFFFE066, 0.6f, x + 1, 214f, 10f, 4f)
+                                }
                                 game.shots.forEach { px(0xFFFFE066, it.x, it.y, 2f, 6f) }
-                                if (game.shield) px(0xFF66FFB2, x - 2, 217f, 16f, 2f)
+                                if (game.shield) {
+                                    val pu = 0.35f + 0.25f * sin(game.time * 8f)
+                                    pxA(0xFF66FFB2, pu, x - 3, 214f, 18f, 18f)
+                                    px(0xFF66FFB2, x - 3, 214f, 18f, 1f)
+                                    px(0xFF66FFB2, x - 3, 231f, 18f, 1f)
+                                }
                                 game.items.forEach { m ->
                                     val ic = when (m.kind) {
                                         0 -> 0xFFFFE066
@@ -527,9 +570,10 @@ private fun GameScreen() {
                                     px(0xFFFF4D4D, 20f, 2f, 120f * b.hp.coerceAtLeast(0) / b.maxHp, 3f)
                                 }
                             }
-                            game.bits.forEach { px(0xFFFFB347, it.x, it.y, 2f, 2f) }
+                            game.bits.forEach { pxA(it.color, (it.life / it.maxLife).coerceIn(0f, 1f), it.x, it.y, it.size, it.size) }
                         }
                     }
+                    if (game.flash > 0f) pxA(0xFFFF2020, game.flash.coerceAtMost(0.35f), 0f, 0f, 160f, 240f)
                 }
             }
             tick.let {
