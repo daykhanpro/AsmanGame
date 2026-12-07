@@ -31,6 +31,7 @@ android {
     buildFeatures { compose = true }
     sourceSets["main"].apply {
         manifest.srcFile("AndroidManifest.xml")
+        res.setSrcDirs(listOf("res"))
         java.setSrcDirs(listOf("src"))
     }
 }
