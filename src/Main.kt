@@ -6,9 +6,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,6 +19,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -35,14 +39,16 @@ class MainActivity : ComponentActivity() {
 private class Obj(var x: Float, var y: Float, val v: Float, var dead: Boolean = false)
 private class Star(val x: Float, var y: Float, val v: Float)
 
+private class Bit(var x: Float, var y: Float, val dx: Float, val dy: Float, var life: Float)
+
 private class Game {
     var ship = 74f
     var score = 0
     var lives = 3
     var started = false
-    var left = false
-    var right = false
-    var fire = false
+    val bits = mutableListOf<Bit>()
+    var shake = 0f
+    private var rest = 0f
     private var wait = 0f
     private var spawn = 1f
     val shots = mutableListOf<Obj>()
@@ -52,18 +58,33 @@ private class Game {
 
     fun start() {
         ship = 74f; score = 0; lives = 3; wait = 0f; spawn = 1f
-        shots.clear(); foes.clear(); started = true
+        shots.clear(); foes.clear(); bits.clear(); shake = 0f; started = true
+    }
+
+    fun move(dx: Float) {
+        if (playing) ship = (ship + dx).coerceIn(0f, 148f)
+    }
+
+    fun tap() {
+        if (!playing && rest <= 0) start()
+    }
+
+    private fun boom(x: Float, y: Float) {
+        repeat(14) {
+            bits += Bit(x, y, Random.nextFloat() * 100 - 50, Random.nextFloat() * 100 - 50, 0.5f)
+        }
     }
 
     fun update(dt: Float) {
+        rest -= dt
+        shake = maxOf(0f, shake - dt)
+        bits.forEach { it.x += it.dx * dt; it.y += it.dy * dt; it.life -= dt }
+        bits.removeAll { it.life <= 0 }
         stars.forEach { it.y = (it.y + it.v * dt) % 240 }
         if (!playing) return
-        if (left) ship -= 100 * dt
-        if (right) ship += 100 * dt
-        ship = ship.coerceIn(0f, 148f)
         wait -= dt
         spawn -= dt
-        if (fire && wait <= 0) { shots += Obj(ship + 5, 214f, 180f); wait = 0.25f }
+        if (wait <= 0) { shots += Obj(ship + 5, 214f, 180f); wait = 0.25f }
         if (spawn <= 0) {
             foes += Obj(Random.nextFloat() * 148, -8f, 25 + minOf(score / 10f, 60f))
             spawn = maxOf(0.35f, 1.1f - score / 600f)
@@ -73,11 +94,14 @@ private class Game {
             f.y += f.v * dt
             for (s in shots) {
                 if (!f.dead && !s.dead && s.x < f.x + 12 && s.x + 2 > f.x && s.y < f.y + 8 && s.y + 6 > f.y) {
-                    f.dead = true; s.dead = true; score += 10
+                    f.dead = true; s.dead = true; score += 10; boom(f.x + 6, f.y + 4)
                 }
             }
             val crash = ship < f.x + 12 && ship + 12 > f.x && f.y + 8 > 220
-            if (!f.dead && (crash || f.y > 232)) { f.dead = true; lives-- }
+            if (!f.dead && (crash || f.y > 232)) {
+                f.dead = true; lives--; shake = 0.3f; boom(f.x + 6, minOf(f.y + 4, 232f))
+                if (lives <= 0) rest = 0.8f
+            }
         }
         shots.removeAll { it.dead || it.y < -6 }
         foes.removeAll { it.dead }
@@ -92,10 +116,14 @@ private fun GameScreen() {
     val game = remember { Game() }
     var tick by remember { mutableLongStateOf(0L) }
 
+    val haptic = LocalHapticFeedback.current
+
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
         while (true) withFrameNanos { now ->
+            val before = game.lives
             game.update(minOf((now - last) / 1e9f, 0.05f))
+            if (game.lives < before) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             last = now
             tick = now
         }
@@ -108,11 +136,27 @@ private fun GameScreen() {
         tick.let {
             Text("Hasap: ${game.score}    Jan: ${maxOf(game.lives, 0)}", color = Color.White)
         }
-        Box(Modifier.weight(1f).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp).pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown()
+                    game.tap()
+                    do {
+                        val event = awaitPointerEvent()
+                        event.changes.firstOrNull { it.pressed }?.let {
+                            game.move(it.positionChange().x * 220f / size.width)
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            },
+            contentAlignment = Alignment.Center
+        ) {
             Canvas(Modifier.aspectRatio(2f / 3f).background(Color(0xFF05061A))) {
                 tick
                 scale(size.width / 160f, pivot = Offset.Zero) {
                     clipRect(0f, 0f, 160f, 240f) {
+                        val q = if (game.shake > 0) Random.nextFloat() * 4 - 2 else 0f
+                        translate(q, -q) {
                         game.stars.forEach { px(0xFF6D73B8, it.x, it.y, 1f, 1f) }
                         if (game.started) {
                             val x = game.ship
@@ -127,41 +171,19 @@ private fun GameScreen() {
                                 px(0xFF05061A, it.x + 7, it.y + 3, 2f, 2f)
                             }
                         }
+                        game.bits.forEach { px(0xFFFFB347, it.x, it.y, 2f, 2f) }
+                        }
                     }
                 }
             }
             tick.let {
                 if (!game.playing) Text(
-                    if (game.started) "Oýun gutardy\nTäzeden: \"Ot aç\"" else "Ýyldyz goragçysy\n\"Ot aç\" bas",
+                    if (game.started) "Oýun gutardy\nTäzeden: ekrana bas" else "Ýyldyz goragçysy\nBaşlamak üçin bas",
                     color = Color.White, textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.titleLarge
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Hold("◀", Modifier.weight(1f)) { game.left = it }
-            Hold("Ot aç", Modifier.weight(1f)) {
-                if (it && !game.playing) game.start()
-                game.fire = it
-            }
-            Hold("▶", Modifier.weight(1f)) { game.right = it }
-        }
-    }
-}
-
-@Composable
-private fun Hold(label: String, modifier: Modifier, onChange: (Boolean) -> Unit) {
-    Surface(
-        modifier = modifier.height(72.dp).pointerInput(Unit) {
-            detectTapGestures(onPress = {
-                onChange(true)
-                tryAwaitRelease()
-                onChange(false)
-            })
-        },
-        color = MaterialTheme.colorScheme.primaryContainer,
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center) { Text(label, style = MaterialTheme.typography.titleLarge) }
+        Text("Barmagyňy süýşür, gämi özi ot açýar", color = Color.White)
     }
 }
