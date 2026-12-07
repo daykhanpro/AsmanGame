@@ -37,6 +37,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.sin
+import kotlin.math.cos
 import kotlin.random.Random
 
 private var activeGame: Game? = null
@@ -147,7 +148,7 @@ private class Obj(
     val kind: Int = 0, var hp: Int = 1, var dx: Float = 0f, var t: Float = 0f
 )
 
-private class Boss(var x: Float, var y: Float, val maxHp: Int, var hp: Int, var dx: Float, var fire: Float)
+private class Boss(var x: Float, var y: Float, val maxHp: Int, var hp: Int, var dx: Float, var fire: Float) { var burst = 0 }
 private class Star(val x: Float, var y: Float, val v: Float, val size: Float, val alpha: Float)
 private class Bit(var x: Float, var y: Float, val dx: Float, val dy: Float, var life: Float,
                   val color: Long = 0xFFFFB347, val maxLife: Float = life, val size: Float = 2f)
@@ -173,6 +174,20 @@ private class Game {
     val bits = mutableListOf<Bit>()
     var shake = 0f
     var flash = 0f
+    var combo = 0
+    var comboT = 0f
+    var coins = 0
+    var bombs = 1
+    var diff = 1
+    var triple = 0f
+    var homing = 0f
+    var laser = 0f
+    var laserT = 0f
+    var hapticOn = true
+    var onCoins: (Int) -> Unit = {}
+    private val spawnQ = mutableListOf<Obj>()
+    val mult get() = minOf(1 + combo / 5, 5)
+    val dm get() = when (diff) { 0 -> 0.8f; 2 -> 1.3f; else -> 1f }
     var muzzle = 0f
     var time = 0f
     var twin = 0f
@@ -198,7 +213,7 @@ private class Game {
     val playing get() = started && lives > 0 && !paused
 
     fun start() {
-        ship = 74f; score = 0; lives = 3; wait = 0f; spawn = 1f; rest = 0f
+        ship = 74f; score = 0; lives = when (diff) { 0 -> 4; 2 -> 2; else -> 3 }; bombs = 1; combo = 0; comboT = 0f; triple = 0f; homing = 0f; laser = 0f; wait = 0f; spawn = 1f; rest = 0f
         shots.clear(); foes.clear(); bits.clear(); items.clear(); foeShots.clear()
         twin = 0f; rapid = 0f; shield = false; shake = 0f; flash = 0f; muzzle = 0f
         boss = null; bossLvl = 0; nextBoss = 200; newRecord = false
@@ -207,10 +222,44 @@ private class Game {
     }
 
     fun toMenu() {
+        onCoins(coins)
         started = false
         paused = false
         shots.clear(); foes.clear(); items.clear(); foeShots.clear(); bits.clear()
         boss = null
+    }
+
+    private fun addScore(base: Int) {
+        combo++
+        comboT = 2f
+        score += base * mult
+    }
+
+    private fun hitFoe(f: Obj, dmg: Int) {
+        f.hp -= dmg
+        if (f.hp <= 0 && !f.dead) {
+            f.dead = true
+            addScore(when (f.kind) { 2 -> 30; 3 -> 25; 6 -> 25; 5 -> 20; 1 -> 20; 4 -> 15; else -> 10 })
+            coins++
+            boom(f.x + 6, f.y + 4)
+            sfx(S_BOOM)
+            if (f.kind == 6 && dmg < 99) {
+                spawnQ += Obj(f.x, f.y, f.v, dx = -40f, t = 1f)
+                spawnQ += Obj(f.x + 6, f.y, f.v, dx = 40f, t = 1f)
+            }
+            if (Random.nextInt(100) < 15) items += Obj(f.x + 2, f.y, 40f, kind = Random.nextInt(8))
+        }
+    }
+
+    fun bomb() {
+        if (!playing || bombs <= 0) return
+        bombs--
+        for (f in foes) hitFoe(f, 99)
+        foeShots.clear()
+        boss?.let { it.hp -= 15 }
+        shake = 0.4f
+        flash = 0.2f
+        sfx(S_BOOM)
     }
 
     fun move(dx: Float) {
@@ -228,12 +277,14 @@ private class Game {
 
     private fun hurt(x: Float, y: Float) {
         if (shield) shield = false else lives--
+        combo = 0
         shake = 0.3f
         flash = 0.35f
         boom(x, y)
         sfx(S_HURT)
         if (lives <= 0) {
             rest = 1f
+            onCoins(coins)
             if (score > best) {
                 best = score
                 newRecord = true
@@ -261,7 +312,10 @@ private class Game {
                 shake = 0.3f
                 sfx(S_BOOM)
             }
-            else -> rapid = 8f
+            4 -> rapid = 8f
+            5 -> triple = 8f
+            6 -> homing = 8f
+            else -> laser = 6f
         }
     }
 
@@ -279,17 +333,32 @@ private class Game {
         if (b.fire <= 0f && b.y >= 14f) {
             val cx = b.x + 19f
             val cy = b.y + 16f
-            foeShots += Obj(cx, cy, 70f, dx = 0f)
-            if (bossLvl >= 1) {
-                foeShots += Obj(cx, cy, 70f, dx = -25f)
-                foeShots += Obj(cx, cy, 70f, dx = 25f)
+            when (bossLvl % 3) {
+                0 -> {
+                    foeShots += Obj(cx, cy, 70f, dx = 0f)
+                    foeShots += Obj(cx, cy, 70f, dx = -25f)
+                    foeShots += Obj(cx, cy, 70f, dx = 25f)
+                    b.fire = maxOf(0.6f, 1.2f - bossLvl * 0.1f)
+                }
+                1 -> {
+                    for (i in 0 until 10) {
+                        val a = i * 0.628f + time
+                        foeShots += Obj(cx, cy, 55f * sin(a), dx = 55f * cos(a))
+                    }
+                    b.fire = maxOf(1f, 1.7f - bossLvl * 0.1f)
+                }
+                else -> {
+                    val tt = (220f - cy) / 150f
+                    foeShots += Obj(cx, cy, 150f, dx = (ship + 6f - cx) / tt)
+                    b.burst++
+                    if (b.burst >= 8) { b.burst = 0; b.fire = 1.8f } else b.fire = 0.12f
+                }
             }
-            b.fire = maxOf(0.5f, 1.1f - bossLvl * 0.1f)
         }
         for (s in shots) {
             if (!s.dead && s.x < b.x + 40 && s.x + 2 > b.x && s.y < b.y + 16 && s.y + 6 > b.y) {
                 s.dead = true
-                b.hp--
+                b.hp -= s.hp
                 bits += Bit(s.x, s.y, Random.nextFloat() * 40 - 20, Random.nextFloat() * 40 - 20, 0.2f)
             }
         }
@@ -300,6 +369,8 @@ private class Game {
             items += Obj(b.x + 22, b.y + 10, 40f, kind = 2)
             foeShots.clear()
             bossLvl++
+            bombs = minOf(bombs + 1, 3)
+            coins += 10
             nextBoss = score + 250
             boss = null
             shake = 0.4f
@@ -315,6 +386,8 @@ private class Game {
         rest -= dt
         shake = maxOf(0f, shake - dt)
         flash = maxOf(0f, flash - dt)
+        comboT -= dt
+        if (comboT <= 0f) combo = 0
         muzzle = maxOf(0f, muzzle - dt)
         time += dt
         bannerT = maxOf(0f, bannerT - dt)
@@ -326,15 +399,31 @@ private class Game {
         spawn -= dt
         twin -= dt
         rapid -= dt
+        triple -= dt
+        homing -= dt
+        laser -= dt
         if (Random.nextInt(100) < 70) bits += Bit(ship + 5f + Random.nextFloat() * 2f, 228f, Random.nextFloat() * 8 - 4, 30f + Random.nextFloat() * 20, 0.25f, 0xFFFF9A3D, 0.25f, 1.5f)
         if (wait <= 0) {
             if (twin > 0) {
                 shots += Obj(ship + 1, 214f, 180f)
                 shots += Obj(ship + 9, 214f, 180f)
             } else shots += Obj(ship + 5, 214f, 180f)
+            if (triple > 0) {
+                shots += Obj(ship + 5, 214f, 170f, dx = -45f)
+                shots += Obj(ship + 5, 214f, 170f, dx = 45f)
+            }
+            if (homing > 0 && Random.nextInt(100) < 40) shots += Obj(ship + 5, 214f, 120f, kind = 1, hp = 3)
             wait = if (rapid > 0) 0.12f else 0.25f
             muzzle = 0.06f
             sfx(S_SHOOT)
+        }
+        if (laser > 0f) {
+            laserT -= dt
+            if (laserT <= 0f) {
+                laserT = 0.1f
+                for (f in foes) if (!f.dead && f.y < 220f && f.x < ship + 8 && f.x + 12 > ship + 4) hitFoe(f, 1)
+                boss?.let { b -> if (ship + 8 > b.x && ship + 4 < b.x + 40) b.hp-- }
+            }
         }
         for (m in items) {
             m.y += m.v * dt
@@ -354,32 +443,53 @@ private class Game {
         if (spawn <= 0 && boss == null) {
             val roll = Random.nextInt(100)
             val kind = when {
+                score >= 180 && roll < 10 -> 6
+                score >= 120 && roll < 20 -> 5
                 score >= 300 && roll < 12 -> 3
                 score >= 150 && roll < 28 -> 2
                 score >= 100 && roll < 42 -> 4
                 score >= 50 && roll < 68 -> 1
                 else -> 0
             }
-            val speed = 25 + minOf(score / 10f, 60f)
+            val speed = (25 + minOf(score / 10f, 60f)) * dm
             val v = when (kind) {
                 2 -> speed * 0.6f
                 3 -> speed * 0.5f
+                5 -> speed * 1.2f
+                6 -> speed * 0.6f
                 4 -> speed * 1.8f
                 else -> speed
             }
-            foes += Obj(
-                Random.nextFloat() * 148, -8f, v,
-                kind = kind,
-                hp = when (kind) { 2 -> 3; 3 -> 2; else -> 1 },
-                dx = if (kind == 1) 45f else 0f,
-                t = 1f
+            val pat = Random.nextInt(100)
+            fun mk(x: Float, y: Float) = Obj(
+                x.coerceIn(0f, 148f), y, v, kind = kind,
+                hp = when (kind) { 2 -> 3; 3, 6 -> 2; else -> 1 },
+                dx = if (kind == 1) 45f else 0f, t = 1f
             )
-            spawn = maxOf(0.35f, 1.1f - score / 600f)
+            var gap = 1f
+            if (kind != 3 && kind != 2 && score >= 30 && pat < 25) {
+                for (i in 0 until 5) foes += mk(8f + i * 30f, -8f)
+                gap = 2f
+            } else if (kind != 3 && kind != 2 && score >= 60 && pat < 50) {
+                for (i in -2..2) foes += mk(74f + i * 26f, -8f - Math.abs(i) * 14f)
+                gap = 2f
+            } else foes += mk(Random.nextFloat() * 148, -8f)
+            spawn = maxOf(0.35f, 1.1f - score / 600f) * gap / dm
         }
-        shots.forEach { it.y -= it.v * dt }
+        for (s in shots) {
+            if (s.kind == 1) {
+                val tx: Float? = boss?.let { it.x + 20f }
+                    ?: foes.filter { !it.dead && it.y > 0f }.maxByOrNull { it.y }?.let { it.x + 6f }
+                if (tx != null) s.dx += (tx - s.x).coerceIn(-1f, 1f) * 400f * dt
+                s.dx = s.dx.coerceIn(-80f, 80f)
+            }
+            s.y -= s.v * dt
+            s.x += s.dx * dt
+        }
         for (f in foes) {
             f.y += f.v * dt
             f.x += f.dx * dt
+            if (f.kind == 5 && f.y > 20f && f.y < 200f) f.x += (ship - f.x).coerceIn(-1f, 1f) * 55f * dt
             if (f.x < 0 || f.x > 148) {
                 f.x = f.x.coerceIn(0f, 148f)
                 f.dx = -f.dx
@@ -394,13 +504,7 @@ private class Game {
             for (s in shots) {
                 if (!f.dead && !s.dead && s.x < f.x + 12 && s.x + 2 > f.x && s.y < f.y + 8 && s.y + 6 > f.y) {
                     s.dead = true
-                    if (--f.hp <= 0) {
-                        f.dead = true
-                        score += when (f.kind) { 2 -> 30; 3 -> 25; 1 -> 20; 4 -> 15; else -> 10 }
-                        boom(f.x + 6, f.y + 4)
-                        sfx(S_BOOM)
-                        if (Random.nextInt(100) < 15) items += Obj(f.x + 2, f.y, 40f, kind = Random.nextInt(5))
-                    }
+                    hitFoe(f, s.hp)
                 }
             }
             val crash = ship < f.x + 12 && ship + 12 > f.x && f.y + 8 > 220
@@ -409,6 +513,8 @@ private class Game {
                 hurt(f.x + 6, minOf(f.y + 4, 232f))
             }
         }
+        foes += spawnQ
+        spawnQ.clear()
         updateBoss(dt)
         for (b in foeShots) {
             b.y += b.v * dt
@@ -418,8 +524,8 @@ private class Game {
                 hurt(b.x, 225f)
             }
         }
-        foeShots.removeAll { it.dead || it.y > 240 || it.x < -4 || it.x > 164 }
-        shots.removeAll { it.dead || it.y < -6 }
+        foeShots.removeAll { it.dead || it.y > 240 || it.y < -10 || it.x < -4 || it.x > 164 }
+        shots.removeAll { it.dead || it.y < -6 || it.x < -4 || it.x > 164 }
         foes.removeAll { it.dead }
     }
 }
@@ -437,6 +543,10 @@ private fun GameScreen() {
     val game = remember {
         Game().also { g ->
             g.best = prefs.getInt("best", 0)
+            g.coins = prefs.getInt("coins", 0)
+            g.diff = prefs.getInt("diff", 1)
+            g.hapticOn = prefs.getBoolean("haptic", true)
+            g.onCoins = { v -> prefs.edit().putInt("coins", v).apply() }
             g.soundOn = prefs.getBoolean("sound", true)
             g.onBest = { v -> prefs.edit().putInt("best", v).apply() }
             g.sfx = { id -> if (g.soundOn) Sfx.play(id) }
@@ -452,7 +562,7 @@ private fun GameScreen() {
         while (true) withFrameNanos { now ->
             val before = game.lives
             game.update(minOf((now - last) / 1e9f, 0.05f))
-            if (game.lives < before) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (game.hapticOn && game.lives < before) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             last = now
             tick = now
         }
@@ -467,8 +577,12 @@ private fun GameScreen() {
                 Column(Modifier.weight(1f)) {
                     Text("Hasap: ${game.score}   Jan: ${maxOf(game.lives, 0)}", color = Color.White)
                     Text("Dereje: ${game.level}   Rekord: ${game.best}", color = Color.White)
+                    Text("Kombo x${game.mult}   Teňňe: ${game.coins}", color = Color(0xFFFFE066))
                 }
-                if (game.playing) TextButton(onClick = { game.paused = true }) { Text("II") }
+                if (game.playing) {
+                    TextButton(onClick = { game.bomb() }) { Text("Bomba ${game.bombs}") }
+                    TextButton(onClick = { game.paused = true }) { Text("II") }
+                }
             }
         }
         Box(
@@ -510,7 +624,8 @@ private fun GameScreen() {
                                     pxA(0xFFFFFFFF, 0.9f, x + 3, 212f, 6f, 6f)
                                     pxA(0xFFFFE066, 0.6f, x + 1, 214f, 10f, 4f)
                                 }
-                                game.shots.forEach { px(0xFFFFE066, it.x, it.y, 2f, 6f) }
+                                if (game.laser > 0f) pxA(0xFF9A7CFF, 0.7f, x + 5, 0f, 2f, 218f)
+                                game.shots.forEach { px(if (it.kind == 1) 0xFFFF7A3D else 0xFFFFE066, it.x, it.y, 2f, 6f) }
                                 if (game.shield) {
                                     val pu = 0.35f + 0.25f * sin(game.time * 8f)
                                     pxA(0xFF66FFB2, pu, x - 3, 214f, 18f, 18f)
@@ -523,6 +638,9 @@ private fun GameScreen() {
                                         1 -> 0xFF66FFB2
                                         2 -> 0xFFFF6BCB
                                         3 -> 0xFFFF8A3D
+                                        5 -> 0xFFE0E0FF
+                                        6 -> 0xFFFF5C5C
+                                        7 -> 0xFF9A7CFF
                                         else -> 0xFF4DD2FF
                                     }
                                     px(ic, m.x, m.y, 8f, 8f)
@@ -549,6 +667,8 @@ private fun GameScreen() {
                                         2 -> 0xFFFF8A3D
                                         3 -> 0xFF4D9EFF
                                         4 -> 0xFF8CFF66
+                                        5 -> 0xFFFFE066
+                                        6 -> 0xFF00E5C3
                                         else -> 0xFFFF6B8B
                                     }
                                     px(c, f.x + 2, f.y, 8f, 2f)
@@ -590,6 +710,7 @@ private fun GameScreen() {
                             style = MaterialTheme.typography.headlineMedium
                         )
                         Text("Rekord: ${game.best}", color = Color(0xFFFFE066))
+                        Text("Teňňe: ${game.coins}", color = Color(0xFFFFE066))
                         Spacer(Modifier.height(16.dp))
                         Button(onClick = { game.start() }) { Text("Başla") }
                         Spacer(Modifier.height(8.dp))
@@ -597,6 +718,16 @@ private fun GameScreen() {
                             game.soundOn = !game.soundOn
                             prefs.edit().putBoolean("sound", game.soundOn).apply()
                         }) { Text(if (game.soundOn) "Ses: açyk" else "Ses: ýapyk") }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = {
+                            game.diff = (game.diff + 1) % 3
+                            prefs.edit().putInt("diff", game.diff).apply()
+                        }) { Text("Kynlyk: " + listOf("Aňsat", "Orta", "Kyn")[game.diff]) }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = {
+                            game.hapticOn = !game.hapticOn
+                            prefs.edit().putBoolean("haptic", game.hapticOn).apply()
+                        }) { Text(if (game.hapticOn) "Titreme: açyk" else "Titreme: ýapyk") }
                     }
                     game.lives <= 0 -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
