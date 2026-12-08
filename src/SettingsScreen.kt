@@ -25,6 +25,7 @@ import kotlin.math.*
 fun SettingsScreen(back: () -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("asman", 0)
     var sound by remember { mutableStateOf(prefs.getBoolean("sound", true)) }
+    var music by remember { mutableStateOf(prefs.getBoolean("music", true)) }
     var haptic by remember { mutableStateOf(prefs.getBoolean("haptic", true)) }
     var diff by remember { mutableIntStateOf(prefs.getInt("diff", 1)) }
     val ctx = LocalContext.current
@@ -37,7 +38,8 @@ fun SettingsScreen(back: () -> Unit) {
         }
     SpacePage {
         Text("Sazlamalar", color = Color.White, fontSize = 24.sp)
-        Toggle("Ses", sound) { sound = it; prefs.edit().putBoolean("sound", it).apply(); if (it) Music.play(ctx) else Music.stop() }
+        Toggle("Ses effektleri", sound) { sound = it; prefs.edit().putBoolean("sound", it).apply() }
+        Toggle("Aýdym", music) { music = it; prefs.edit().putBoolean("music", it).apply(); if (it) Music.play(ctx) else Music.stop() }
         Toggle("Titreme", haptic) { haptic = it; prefs.edit().putBoolean("haptic", it).apply() }
         OutlinedButton({ diff = (diff + 1) % 3; prefs.edit().putInt("diff", diff).apply() }) {
             Text("Kynlyk: " + listOf("Aňsat", "Orta", "Kyn")[diff])
