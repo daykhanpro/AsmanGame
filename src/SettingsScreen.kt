@@ -26,6 +26,8 @@ fun SettingsScreen(back: () -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("asman", 0)
     var sound by remember { mutableStateOf(prefs.getBoolean("sound", true)) }
     var music by remember { mutableStateOf(prefs.getBoolean("music", true)) }
+    var musicVol by remember { mutableFloatStateOf(prefs.getFloat("musicVol", 1f)) }
+    var sfxVol by remember { mutableFloatStateOf(prefs.getFloat("sfxVol", 1f)) }
     var haptic by remember { mutableStateOf(prefs.getBoolean("haptic", true)) }
     var diff by remember { mutableIntStateOf(prefs.getInt("diff", 1)) }
     val ctx = LocalContext.current
@@ -40,6 +42,10 @@ fun SettingsScreen(back: () -> Unit) {
         Text("Sazlamalar", color = Color.White, fontSize = 24.sp)
         Toggle("Ses effektleri", sound) { sound = it; prefs.edit().putBoolean("sound", it).apply() }
         Toggle("Aýdym", music) { music = it; prefs.edit().putBoolean("music", it).apply(); if (it) Music.play(ctx) else Music.stop() }
+        Text("Aýdymyň gatylygy", color = Color.White)
+        Slider(musicVol, { musicVol = it; Music.setVolume(it); prefs.edit().putFloat("musicVol", it).apply() })
+        Text("Effektleriň gatylygy", color = Color.White)
+        Slider(sfxVol, { sfxVol = it; Sfx.volume = it; prefs.edit().putFloat("sfxVol", it).apply() })
         Toggle("Titreme", haptic) { haptic = it; prefs.edit().putBoolean("haptic", it).apply() }
         OutlinedButton({ diff = (diff + 1) % 3; prefs.edit().putInt("diff", diff).apply() }) {
             Text("Kynlyk: " + listOf("Aňsat", "Orta", "Kyn")[diff])
