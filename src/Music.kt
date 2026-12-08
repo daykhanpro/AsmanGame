@@ -14,7 +14,9 @@ object Music {
     private fun make(f: File) {
         val rate = 22050
         val step = rate / 4
-        val notes = intArrayOf(57, 64, 69, 72, 53, 60, 65, 69, 48, 55, 60, 64, 55, 62, 67, 71)
+        val a = intArrayOf(0, 7, 12, 19, 12, 7, 12, 7)
+        val c = intArrayOf(12, 19, 24, 19, 17, 19, 12, 7)
+        val notes = intArrayOf(57, 53, 48, 55, 50, 57, 53, 52).flatMap { r -> (a + c).map { r + it - 0 } }.toIntArray()
         val n = notes.size * step
         val b = ByteBuffer.allocate(44 + n * 2).order(ByteOrder.LITTLE_ENDIAN)
         b.put("RIFF".toByteArray()).putInt(36 + n * 2).put("WAVEfmt ".toByteArray())
