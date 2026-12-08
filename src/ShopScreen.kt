@@ -36,7 +36,7 @@ fun ShopScreen(back: () -> Unit) {
     var coins by remember { mutableIntStateOf(prefs.getInt("coins", 0)) }
     var sel by remember { mutableIntStateOf(prefs.getInt("ship", 0)) }
     BackHandler(onBack = back)
-    SpacePage {
+    SpacePage(scroll = true) {
         Text("Dükan   ● $coins", color = GOLD, fontSize = 24.sp)
         SHIPS.forEachIndexed { i, s ->
             val owned = i == 0 || prefs.getBoolean("own$i", false)
@@ -65,6 +65,7 @@ fun ShopScreen(back: () -> Unit) {
             }
         }
         Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(12.dp))
         Button(back) { Text("Yza") }
     }
 }
