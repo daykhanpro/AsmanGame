@@ -27,6 +27,7 @@ fun SettingsScreen(back: () -> Unit) {
     var sound by remember { mutableStateOf(prefs.getBoolean("sound", true)) }
     var haptic by remember { mutableStateOf(prefs.getBoolean("haptic", true)) }
     var diff by remember { mutableIntStateOf(prefs.getInt("diff", 1)) }
+    val ctx = LocalContext.current
     BackHandler(onBack = back)
     @Composable
     fun Toggle(name: String, on: Boolean, set: (Boolean) -> Unit) =
@@ -36,7 +37,7 @@ fun SettingsScreen(back: () -> Unit) {
         }
     SpacePage {
         Text("Sazlamalar", color = Color.White, fontSize = 24.sp)
-        Toggle("Ses", sound) { sound = it; prefs.edit().putBoolean("sound", it).apply() }
+        Toggle("Ses", sound) { sound = it; prefs.edit().putBoolean("sound", it).apply(); if (it) Music.play(ctx) else Music.stop() }
         Toggle("Titreme", haptic) { haptic = it; prefs.edit().putBoolean("haptic", it).apply() }
         OutlinedButton({ diff = (diff + 1) % 3; prefs.edit().putInt("diff", diff).apply() }) {
             Text("Kynlyk: " + listOf("Aňsat", "Orta", "Kyn")[diff])
