@@ -51,6 +51,7 @@ const val S_LEVEL = 5
 object Sfx {
     const val RATE = 22050
     private var pool: SoundPool? = null
+    var volume = 1f
     private val ids = HashMap<Int, Int>()
 
     private fun build(f1: Float, f2: Float, ms: Int, noise: Boolean, square: Boolean, vol: Float): ShortArray {
@@ -110,7 +111,7 @@ object Sfx {
 
     fun play(id: Int) {
         val sid = ids[id] ?: return
-        try { pool?.play(sid, 1f, 1f, 1, 0, 1f) } catch (e: Exception) { }
+        try { pool?.play(sid, volume, volume, 1, 0, 1f) } catch (e: Exception) { }
     }
 
     fun release() {
