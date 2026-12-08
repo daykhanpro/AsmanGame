@@ -64,6 +64,9 @@ fun GameScreen(onExit: () -> Unit) {
             g.onBest = { v -> prefs.edit().putInt("best", v).apply() }
             g.sfx = { id -> if (g.soundOn) Sfx.play(id) }
             activeGame = g
+            g.extraLife = if (prefs.getBoolean("up0", false)) 1 else 0
+            g.extraBomb = if (prefs.getBoolean("up1", false)) 1 else 0
+            g.bonus = if (prefs.getBoolean("up2", false)) 1.5f else 1f
             g.start()
         }
     }
