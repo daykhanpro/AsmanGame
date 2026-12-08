@@ -37,6 +37,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.sin
+import androidx.compose.ui.graphics.Path
+import androidx.compose.foundation.shape.CircleShape
 import kotlin.math.cos
 import kotlin.random.Random
 import androidx.activity.compose.BackHandler
@@ -48,6 +50,12 @@ fun DrawScope.px(c: Long, x: Float, y: Float, w: Float, h: Float) =
 
 fun DrawScope.pxA(c: Long, a: Float, x: Float, y: Float, w: Float, h: Float) =
     drawRect(Color(c).copy(alpha = a), Offset(x, y), Size(w, h))
+
+fun DrawScope.poly(c: Long, vararg p: Float) = drawPath(Path().apply {
+    moveTo(p[0], p[1])
+    for (i in 2 until p.size step 2) lineTo(p[i], p[i + 1])
+    close()
+}, Color(c))
 
 @Composable
 fun GameScreen(onExit: () -> Unit) {
@@ -67,6 +75,7 @@ fun GameScreen(onExit: () -> Unit) {
             g.extraLife = if (prefs.getBoolean("up0", false)) 1 else 0
             g.extraBomb = if (prefs.getBoolean("up1", false)) 1 else 0
             g.bonus = if (prefs.getBoolean("up2", false)) 1.5f else 1f
+            g.onEnd = { v -> prefs.edit().putString("top", (topScores(prefs.getString("top", "")) + v).sortedDescending().take(10).joinToString(",")).apply() }
             g.start()
         }
     }
@@ -94,13 +103,15 @@ fun GameScreen(onExit: () -> Unit) {
     ) {
         tick.let {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Hasap: ${game.score}   Jan: ${maxOf(game.lives, 0)}", color = Color.White)
-                    Text("Dereje: ${game.level}   Rekord: ${game.best}", color = Color.White)
-                    Text("Kombo x${game.mult}   Teňňe: ${game.coins}", color = Color(0xFFFFE066))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Chip("★ ${game.score}")
+                        Chip("● ${game.coins}")
+                        Chip("♥".repeat(maxOf(game.lives, 0)))
+                    }
+                    Text("Dereje ${game.level}  •  Rekord ${game.best}  •  x${game.mult}", color = Color.White)
                 }
                 if (game.playing) {
-                    TextButton(onClick = { game.bomb() }) { Text("Bomba ${game.bombs}") }
                     TextButton(onClick = { game.paused = true }) { Text("II") }
                 }
             }
@@ -133,13 +144,10 @@ fun GameScreen(onExit: () -> Unit) {
                                 val fl = 3f + Random.nextFloat() * 4f
                                 px(0xFFFF6B3D, x + 4, 230f, 4f, fl)
                                 px(0xFFFFE066, x + 5, 230f, 2f, fl * 0.6f)
-                                px(ship.color, x + 5, 218f, 2f, 3f)
-                                px(ship.color, x + 4, 221f, 4f, 3f)
-                                px(0xFFBFF3FF, x + 3, 224f, 6f, 3f)
-                                px(ship.color, x, 227f, 12f, 3f)
-                                px(ship.wing, x, 224f, 2f, 3f)
-                                px(ship.wing, x + 10, 224f, 2f, 3f)
-                                px(0xFF05061A, x + 5, 223f, 2f, 2f)
+                                poly(ship.wing, x + 4, 221f, x - 2, 231f, x + 4, 229f)
+                                poly(ship.wing, x + 8, 221f, x + 14, 231f, x + 8, 229f)
+                                poly(ship.color, x + 6, 215f, x + 9, 223f, x + 9, 231f, x + 3, 231f, x + 3, 223f)
+                                drawOval(Color.White, Offset(x + 4.5f, 220f), Size(3f, 5f))
                                 if (game.muzzle > 0f) {
                                     pxA(0xFFFFFFFF, 0.9f, x + 3, 212f, 6f, 6f)
                                     pxA(0xFFFFE066, 0.6f, x + 1, 214f, 10f, 4f)
@@ -191,21 +199,26 @@ fun GameScreen(onExit: () -> Unit) {
                                         6 -> 0xFF00E5C3
                                         else -> 0xFFFF6B8B
                                     }
-                                    px(c, f.x + 2, f.y, 8f, 2f)
-                                    px(c, f.x, f.y + 2, 12f, 4f)
-                                    px(0xFF05061A, f.x + 3, f.y + 3, 2f, 2f)
-                                    px(0xFF05061A, f.x + 7, f.y + 3, 2f, 2f)
-                                    if (f.kind == 3) px(c, f.x + 5, f.y + 6, 2f, 3f)
-                                    if (f.kind == 4) px(c, f.x + 4, f.y + 6, 4f, 2f)
+                                    poly(c, f.x, f.y, f.x + 4, f.y + 2, f.x + 8, f.y + 2, f.x + 12, f.y, f.x + 10, f.y + 6, f.x + 6, f.y + 9, f.x + 2, f.y + 6)
+                                    drawCircle(Color(0xFF05061A), 2.2f, Offset(f.x + 6, f.y + 4))
+                                    drawCircle(Color.White, 0.9f, Offset(f.x + 6, f.y + 4.5f))
+                                    if (f.hp > 1) px(0xFFFFFFFF, f.x + 3, f.y - 2, f.hp * 2f, 1f)
                                 }
                                 game.foeShots.forEach { px(0xFFFF4D4D, it.x, it.y, 3f, 5f) }
                                 game.boss?.let { b ->
-                                    px(0xFFB5179E, b.x + 8, b.y, 24f, 3f)
-                                    px(0xFFB5179E, b.x, b.y + 3, 40f, 9f)
-                                    px(0xFF7A0F6B, b.x + 4, b.y + 12, 8f, 4f)
-                                    px(0xFF7A0F6B, b.x + 28, b.y + 12, 8f, 4f)
-                                    px(0xFFFFE066, b.x + 9, b.y + 5, 4f, 3f)
-                                    px(0xFFFFE066, b.x + 27, b.y + 5, 4f, 3f)
+                                    val k = game.bossLvl % 5
+                                    val main = longArrayOf(0xFFB5179E, 0xFF2E7DD1, 0xFF2FA84F, 0xFFD9531E, 0xFF7B4BD6)[k]
+                                    val dark = longArrayOf(0xFF7A0F6B, 0xFF174A82, 0xFF1B6330, 0xFF8A2F0C, 0xFF45278A)[k]
+                                    poly(dark, b.x, b.y, b.x + 12, b.y + 5, b.x + 6, b.y + 18)
+                                    poly(dark, b.x + 40, b.y, b.x + 28, b.y + 5, b.x + 34, b.y + 18)
+                                    when (k) {
+                                        1 -> poly(main, b.x + 20, b.y - 3, b.x + 36, b.y + 8, b.x + 20, b.y + 19, b.x + 4, b.y + 8)
+                                        2 -> poly(main, b.x + 11, b.y, b.x + 29, b.y, b.x + 37, b.y + 8, b.x + 29, b.y + 16, b.x + 11, b.y + 16, b.x + 3, b.y + 8)
+                                        3 -> poly(main, b.x + 3, b.y, b.x + 37, b.y, b.x + 20, b.y + 20)
+                                        else -> drawOval(Color(main), Offset(b.x + 5, b.y), Size(30f, 16f))
+                                    }
+                                    drawCircle(Color(0xFFFFE066), 3f, Offset(b.x + 14, b.y + 7))
+                                    drawCircle(Color(0xFFFFE066), 3f, Offset(b.x + 26, b.y + 7))
                                     px(0xFF3A3A5A, 20f, 2f, 120f, 3f)
                                     px(0xFFFF4D4D, 20f, 2f, 120f * b.hp.coerceAtLeast(0) / b.maxHp, 3f)
                                 }
@@ -252,6 +265,15 @@ fun GameScreen(onExit: () -> Unit) {
                 }
             }
         }
-        Text("Barmagyňy süýşür, gämi özi ot açýar", color = Color.White)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Barmagyňy süýşür", Modifier.weight(1f), color = Color.Gray)
+            tick.let {
+                Button(
+                    onClick = { game.bomb() }, enabled = game.playing && game.bombs > 0,
+                    modifier = Modifier.size(72.dp), shape = CircleShape,
+                    contentPadding = PaddingValues(0.dp)
+                ) { Text("💣 ${game.bombs}") }
+            }
+        }
     }
 }
