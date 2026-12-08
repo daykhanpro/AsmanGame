@@ -15,12 +15,20 @@ android {
         versionName = "1.0"
         ndk { abiFilters += "arm64-v8a" }
     }
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("app.keystore")
+            storePassword = "asman123"
+            keyAlias = "asman"
+            keyPassword = "asman123"
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
     compileOptions {
