@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
-        if (getSharedPreferences("asman", 0).getBoolean("sound", true)) Music.play(this)
+        if (getSharedPreferences("asman", 0).getBoolean("music", true)) Music.play(this)
     }
     override fun onDestroy() { super.onDestroy(); Sfx.release() }
 }
@@ -53,6 +53,8 @@ fun App() {
             "home" -> HomeScreen { p -> page = p }
             "settings" -> SettingsScreen(home)
             "shop" -> ShopScreen(home)
+            "help" -> HelpScreen(home)
+            "top" -> RecordsScreen(home)
             else -> GameScreen(home)
         }
     }
