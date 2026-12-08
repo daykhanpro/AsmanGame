@@ -25,10 +25,11 @@ val GOLD = Color(0xFFFFE066)
 val CYAN = Color(0xFF7EE0FF)
 
 @Composable
-fun SpacePage(content: @Composable ColumnScope.() -> Unit) = Column(
+fun SpacePage(scroll: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxSize()
         .background(Brush.verticalGradient(listOf(Color(0xFF05061A), Color(0xFF1B1450))))
-        .safeDrawingPadding().padding(16.dp),
+        .safeDrawingPadding().padding(16.dp)
+        .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier),
     horizontalAlignment = Alignment.CenterHorizontally, content = content
 )
 
