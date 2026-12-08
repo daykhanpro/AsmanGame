@@ -30,7 +30,15 @@ class MainActivity : ComponentActivity() {
     }
     override fun onPause() {
         super.onPause()
-        activeGame?.let { if (it.playing) it.paused = true }
+        activeGame?.let {
+            if (it.started) it.save()
+            if (it.playing) it.paused = true
+        }
+        Music.stop()
+    }
+    override fun onResume() {
+        super.onResume()
+        if (getSharedPreferences("asman", 0).getBoolean("sound", true)) Music.play(this)
     }
     override fun onDestroy() { super.onDestroy(); Sfx.release() }
 }
