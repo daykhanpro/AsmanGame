@@ -72,7 +72,10 @@ fun GameScreen(onExit: () -> Unit) {
             g.onBest = { v -> prefs.edit().putInt("best", v).apply() }
             g.sfx = { id -> if (g.soundOn) Sfx.play(id) }
             activeGame = g
-            g.extraLife = if (prefs.getBoolean("up0", false)) 1 else 0
+            g.level = prefs.getInt("level", 1)
+            g.onLevel = { v -> prefs.edit().putInt("level", v).apply() }
+            g.shipDef = SHIPS.getOrElse(prefs.getInt("ship", 0)) { SHIPS[0] }
+            g.extraLife = g.shipDef.life + if (prefs.getBoolean("up0", false)) 1 else 0
             g.extraBomb = if (prefs.getBoolean("up1", false)) 1 else 0
             g.bonus = if (prefs.getBoolean("up2", false)) 1.5f else 1f
             g.onEnd = { v -> prefs.edit().putString("top", (topScores(prefs.getString("top", "")) + v).sortedDescending().take(10).joinToString(",")).apply() }
@@ -109,7 +112,7 @@ fun GameScreen(onExit: () -> Unit) {
                         Chip("● ${game.coins}")
                         Chip("♥".repeat(maxOf(game.lives, 0)))
                     }
-                    Text("Dereje ${game.level}  •  Rekord ${game.best}  •  x${game.mult}", color = Color.White)
+                    Text("Dereje ${game.level}  •  Rekord ${game.best}  •  x${game.mult}  •  ${if (game.boss != null) "BOSS" else "${game.kills}/${if (game.level % 5 == 0) game.need / 2 else game.need}"}", color = Color.White)
                 }
                 if (game.playing) {
                     TextButton(onClick = { game.paused = true }) { Text("II") }
@@ -144,16 +147,20 @@ fun GameScreen(onExit: () -> Unit) {
                                 val fl = 3f + Random.nextFloat() * 4f
                                 px(0xFFFF6B3D, x + 4, 230f, 4f, fl)
                                 px(0xFFFFE066, x + 5, 230f, 2f, fl * 0.6f)
-                                poly(ship.wing, x + 4, 221f, x - 2, 231f, x + 4, 229f)
-                                poly(ship.wing, x + 8, 221f, x + 14, 231f, x + 8, 229f)
-                                poly(ship.color, x + 6, 215f, x + 9, 223f, x + 9, 231f, x + 3, 231f, x + 3, 223f)
-                                drawOval(Color.White, Offset(x + 4.5f, 220f), Size(3f, 5f))
+                                drawShip(ship, x)
                                 if (game.muzzle > 0f) {
                                     pxA(0xFFFFFFFF, 0.9f, x + 3, 212f, 6f, 6f)
                                     pxA(0xFFFFE066, 0.6f, x + 1, 214f, 10f, 4f)
                                 }
                                 if (game.laser > 0f) pxA(0xFF9A7CFF, 0.7f, x + 5, 0f, 2f, 218f)
-                                game.shots.forEach { px(if (it.kind == 1) 0xFFFF7A3D else 0xFFFFE066, it.x, it.y, 2f, 6f) }
+                                game.shots.forEach {
+                                    val w = if (it.hp > 1) 3f else 2f
+                                    px(if (it.kind == 1) 0xFFFF7A3D else if (ship.dmg > 1) ship.trim else 0xFFFFE066, it.x, it.y, w, 6f)
+                                }
+                                if (game.zapT > 0f) {
+                                    if (game.zapT > 0.4f) pxA(0xFFFF4D4D, 0.18f, game.zapX, 0f, 14f, 240f)
+                                    else pxA(0xFFB8F4FF, 0.85f, game.zapX + 2, 0f, 10f, 240f)
+                                }
                                 if (game.shield) {
                                     val pu = 0.35f + 0.25f * sin(game.time * 8f)
                                     pxA(0xFF66FFB2, pu, x - 3, 214f, 18f, 18f)
@@ -199,10 +206,21 @@ fun GameScreen(onExit: () -> Unit) {
                                         6 -> 0xFF00E5C3
                                         else -> 0xFFFF6B8B
                                     }
-                                    poly(c, f.x, f.y, f.x + 4, f.y + 2, f.x + 8, f.y + 2, f.x + 12, f.y, f.x + 10, f.y + 6, f.x + 6, f.y + 9, f.x + 2, f.y + 6)
+                                    val o = Offset(f.x + 6, f.y + 4)
+                                    when (f.kind) {
+                                        7 -> { px(0xFF8A93A8, f.x, f.y, 12f, 8f); px(0xFFD9531E, f.x + 4, f.y + 6, 4f, 5f) }
+                                        8 -> poly(0xFFFF4DF0, f.x + 6, f.y - 1, f.x + 13, f.y + 4, f.x + 6, f.y + 10, f.x - 1, f.y + 4)
+                                        9 -> poly(0xFFE03131, f.x, f.y, f.x + 12, f.y, f.x + 6, f.y + 11)
+                                        10 -> { drawCircle(Color(0xFF8B5E3C), 6f, o); drawCircle(Color(0xFF5C3A22), 2f, o + Offset(-2f, 1f)) }
+                                        11 -> {
+                                            px(0xFFB0B0B0, f.x - 1, f.y + 3, 14f, 2f); px(0xFFB0B0B0, f.x + 5, f.y - 3, 2f, 14f)
+                                            drawCircle(Color(0xFF555B6E), 5f, o)
+                                        }
+                                        else -> poly(c, f.x, f.y, f.x + 4, f.y + 2, f.x + 8, f.y + 2, f.x + 12, f.y, f.x + 10, f.y + 6, f.x + 6, f.y + 9, f.x + 2, f.y + 6)
+                                    }
                                     drawCircle(Color(0xFF05061A), 2.2f, Offset(f.x + 6, f.y + 4))
                                     drawCircle(Color.White, 0.9f, Offset(f.x + 6, f.y + 4.5f))
-                                    if (f.hp > 1) px(0xFFFFFFFF, f.x + 3, f.y - 2, f.hp * 2f, 1f)
+                                    if (f.hp > 1) px(0xFFFFFFFF, f.x + 3, f.y - 2, minOf(f.hp * 2f, 12f), 1f)
                                 }
                                 game.foeShots.forEach { px(0xFFFF4D4D, it.x, it.y, 3f, 5f) }
                                 game.boss?.let { b ->
@@ -246,7 +264,7 @@ fun GameScreen(onExit: () -> Unit) {
                         )
                         if (game.rest <= 0f) {
                             Spacer(Modifier.height(16.dp))
-                            Button(onClick = { game.start() }) { Text("Täzeden") }
+                            Button(onClick = { game.start() }) { Text("Dereje ${game.level} täzeden") }
                             Spacer(Modifier.height(8.dp))
                             OutlinedButton(onClick = { game.toMenu(); onExit() }) { Text("Baş menýu") }
                         }
@@ -276,4 +294,21 @@ fun GameScreen(onExit: () -> Unit) {
             }
         }
     }
+}
+
+fun DrawScope.drawShip(s: Ship, x: Float) {
+    fun both(c: Long, vararg p: Float) {
+        poly(c, *FloatArray(p.size) { if (it % 2 == 0) x + 6 - p[it] else p[it] })
+        poly(c, *FloatArray(p.size) { if (it % 2 == 0) x + 6 + p[it] else p[it] })
+    }
+    val t = s.tier
+    if (t >= 6) drawCircle(Color(s.trim).copy(alpha = 0.18f), 11f, Offset(x + 6, 224f))
+    both(s.wing, 1f, 220f, 7f + t * 0.4f, 230f, 7f + t * 0.4f, 232f, 1f, 229f)
+    if (t >= 2) both(s.trim, 7f, 224f, 8f, 224f, 8.5f, 232f, 6.5f, 232f)
+    if (t >= 3) both(s.color, 1f, 217f, 5f, 222f, 4f, 223f, 1f, 222f)
+    if (t >= 4) both(s.wing, 2f, 227f, 6f, 235f, 2f, 232f)
+    if (t >= 5) both(s.trim, 4f, 218f, 5f, 218f, 5f, 227f, 4f, 227f)
+    both(s.color, 0f, 213f, 2f, 220f, 3.5f, 231f, 0f, 230f)
+    if (t >= 1) both(s.trim, 0f, 227f, 3f, 231f, 2f, 232f, 0f, 230f)
+    drawOval(Color.White, Offset(x + 4.8f, 219f), Size(2.4f, 5f))
 }
