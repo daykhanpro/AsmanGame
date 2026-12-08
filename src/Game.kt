@@ -83,6 +83,7 @@ class Game {
     var laserT = 0f
     var hapticOn = true
     var onCoins: (Int) -> Unit = {}
+    var onEnd: (Int) -> Unit = {}
     private val spawnQ = mutableListOf<Obj>()
     val mult get() = minOf(1 + combo / 5, 5)
     val dm get() = when (diff) { 0 -> 0.8f; 2 -> 1.3f; else -> 1f }
@@ -110,7 +111,10 @@ class Game {
     }
     val playing get() = started && lives > 0 && !paused
 
+    private var startBest = 0
+
     fun start() {
+        startBest = best
         ship = 74f; score = 0; lives = when (diff) { 0 -> 4; 2 -> 2; else -> 3 } + extraLife; bombs = 1 + extraBomb; combo = 0; comboT = 0f; triple = 0f; homing = 0f; laser = 0f; wait = 0f; spawn = 1f; rest = 0f
         shots.clear(); foes.clear(); bits.clear(); items.clear(); foeShots.clear()
         twin = 0f; rapid = 0f; shield = false; shake = 0f; flash = 0f; muzzle = 0f
@@ -128,6 +132,7 @@ class Game {
     }
 
     fun toMenu() {
+        if (started && lives > 0 && score > 0) onEnd(score)
         onCoins(coins)
         if (score > best) { best = score; onBest(best) }
         started = false
@@ -183,6 +188,7 @@ class Game {
     }
 
     private fun hurt(x: Float, y: Float) {
+        if (lives <= 0) return
         if (shield) shield = false else lives--
         combo = 0
         shake = 0.3f
@@ -191,12 +197,9 @@ class Game {
         sfx(S_HURT)
         if (lives <= 0) {
             rest = 1f
-            onCoins(coins)
-            if (score > best) {
-                best = score
-                newRecord = true
-                onBest(best)
-            }
+            if (score > startBest) newRecord = true
+            save()
+            onEnd(score)
         }
     }
 
@@ -240,7 +243,7 @@ class Game {
         if (b.fire <= 0f && b.y >= 14f) {
             val cx = b.x + 19f
             val cy = b.y + 16f
-            when (bossLvl % 3) {
+            when (bossLvl % 5) {
                 0 -> {
                     foeShots += Obj(cx, cy, 70f, dx = 0f)
                     foeShots += Obj(cx, cy, 70f, dx = -25f)
@@ -254,11 +257,23 @@ class Game {
                     }
                     b.fire = maxOf(1f, 1.7f - bossLvl * 0.1f)
                 }
-                else -> {
+                2 -> {
                     val tt = (220f - cy) / 150f
                     foeShots += Obj(cx, cy, 150f, dx = (ship + 6f - cx) / tt)
                     b.burst++
                     if (b.burst >= 8) { b.burst = 0; b.fire = 1.8f } else b.fire = 0.12f
+                }
+                3 -> {
+                    val gap = Random.nextInt(9)
+                    for (i in 0 until 10) if (i != gap && i != gap + 1) foeShots += Obj(4f + i * 16f, cy, 55f)
+                    b.fire = 1.6f
+                }
+                else -> {
+                    for (k in 0..1) {
+                        val a = time * 4f + k * 3.14f
+                        foeShots += Obj(cx, cy, 60f * sin(a), dx = 60f * cos(a))
+                    }
+                    b.fire = 0.14f
                 }
             }
         }
