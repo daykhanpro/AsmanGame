@@ -38,6 +38,7 @@ fun HomeScreen(open: (String) -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Chip("★ Rekord: ${prefs.getInt("best", 0)}")
                 Chip("● Teňňe: $coins")
+                Chip("▲ Dereje: ${prefs.getInt("level", 1)}")
             }
             Spacer(Modifier.weight(1f))
             Canvas(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).background(Color(0x22FFFFFF))
