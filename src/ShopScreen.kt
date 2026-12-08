@@ -52,6 +52,18 @@ fun ShopScreen(back: () -> Unit) {
                 }) { Text(if (sel == i) "Saýlandy" else if (owned) "Saýla" else "${s.price} ●") }
             }
         }
+        Text("Güýçlendirmeler", color = Color.White, fontSize = 18.sp)
+        listOf("+1 jan" to 300, "+1 bomba" to 200, "Uzak bonuslar" to 400).forEachIndexed { i, (name, price) ->
+            var has by remember { mutableStateOf(prefs.getBoolean("up$i", false)) }
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f), color = Color.White)
+                Button(enabled = !has && coins >= price, onClick = {
+                    coins -= price
+                    has = true
+                    prefs.edit().putInt("coins", coins).putBoolean("up$i", true).apply()
+                }) { Text(if (has) "Alyndy" else "$price ●") }
+            }
+        }
         Spacer(Modifier.weight(1f))
         Button(back) { Text("Yza") }
     }
