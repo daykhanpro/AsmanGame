@@ -51,8 +51,8 @@ class Star(val x: Float, var y: Float, val v: Float, val size: Float, val alpha:
 class Bit(var x: Float, var y: Float, val dx: Float, val dy: Float, var life: Float,
                   val color: Long = 0xFFFFB347, val maxLife: Float = life, val size: Float = 2f)
 
-val BG = longArrayOf(0xFF05061A, 0xFF12062A, 0xFF04201A, 0xFF2A0A0A, 0xFF0A1A33)
-val STAR = longArrayOf(0xFF6D73B8, 0xFFB88DFF, 0xFF6FD8B0, 0xFFFF9A7A, 0xFF7EC8FF)
+val BG = longArrayOf(0xFF05061A, 0xFF12062A, 0xFF04201A, 0xFF2A0A0A, 0xFF0A1A33, 0xFF1F0526, 0xFF1A1704, 0xFF021B24, 0xFF26091A, 0xFF000000)
+val STAR = longArrayOf(0xFF6D73B8, 0xFFB88DFF, 0xFF6FD8B0, 0xFFFF9A7A, 0xFF7EC8FF, 0xFFFF8AE0, 0xFFFFE58A, 0xFF8AF4FF, 0xFFFFA0B8, 0xFFFFFFFF)
 
 class Game {
     var ship = 74f
@@ -94,8 +94,15 @@ class Game {
     var shield = false
     var boss: Boss? = null
     var bossLvl = 0
-    var nextBoss = 200
-    val level get() = bossLvl + 1
+    var level = 1
+    var kills = 0
+    val need get() = 12 + minOf(level, 40) / 2
+    var onLevel: (Int) -> Unit = {}
+    var shipDef = SHIPS[0]
+    var zapX = 0f
+    var zapT = 0f
+    private var zapWait = 8f
+    private var zapHit = false
     val items = mutableListOf<Obj>()
     private var wait = 0f
     private var spawn = 1f
@@ -118,9 +125,9 @@ class Game {
         ship = 74f; score = 0; lives = when (diff) { 0 -> 4; 2 -> 2; else -> 3 } + extraLife; bombs = 1 + extraBomb; combo = 0; comboT = 0f; triple = 0f; homing = 0f; laser = 0f; wait = 0f; spawn = 1f; rest = 0f
         shots.clear(); foes.clear(); bits.clear(); items.clear(); foeShots.clear()
         twin = 0f; rapid = 0f; shield = false; shake = 0f; flash = 0f; muzzle = 0f
-        boss = null; bossLvl = 0; nextBoss = 200; newRecord = false
+        boss = null; bossLvl = 0; kills = 0; zapT = 0f; zapWait = 8f; newRecord = false
         paused = false; started = true
-        banner = "Dereje 1"; bannerT = 1.5f
+        banner = "Dereje $level"; bannerT = 1.5f
     }
 
     var extraLife = 0
@@ -151,13 +158,18 @@ class Game {
         f.hp -= dmg
         if (f.hp <= 0 && !f.dead) {
             f.dead = true
-            addScore(when (f.kind) { 2 -> 30; 3 -> 25; 6 -> 25; 5 -> 20; 1 -> 20; 4 -> 15; else -> 10 })
+            kills++
+            addScore(when (f.kind) { 7 -> 50; 9 -> 35; 11 -> 30; 8, 10 -> 20; 2 -> 30; 3 -> 25; 6 -> 25; 5 -> 20; 1 -> 20; 4 -> 15; else -> 10 })
             coins++
             boom(f.x + 6, f.y + 4)
             sfx(S_BOOM)
             if (f.kind == 6 && dmg < 99) {
                 spawnQ += Obj(f.x, f.y, f.v, dx = -40f, t = 1f)
                 spawnQ += Obj(f.x + 6, f.y, f.v, dx = 40f, t = 1f)
+            }
+            if (f.kind == 11 && dmg < 99) for (i in 0 until 6) {
+                val a = i * 1.047f
+                foeShots += Obj(f.x + 5, f.y + 4, 45f * sin(a), dx = 45f * cos(a))
             }
             if (Random.nextInt(100) < 15) items += Obj(f.x + 2, f.y, 40f, kind = Random.nextInt(8))
         }
@@ -208,7 +220,7 @@ class Game {
         when (kind) {
             0 -> twin = 8f * bonus
             1 -> shield = true
-            2 -> lives = minOf(lives + 1, 5)
+            2 -> if (lives < 7) lives++
             3 -> {
                 for (f in foes) {
                     if (!f.dead) {
@@ -290,16 +302,42 @@ class Game {
             items += Obj(b.x + 10, b.y + 10, 40f, kind = 1)
             items += Obj(b.x + 22, b.y + 10, 40f, kind = 2)
             foeShots.clear()
-            bossLvl++
             bombs = minOf(bombs + 1, 3)
             coins += 10
-            nextBoss = score + 250
-            boss = null
+                        boss = null
             shake = 0.4f
-            banner = "Dereje $level"
-            bannerT = 2f
             sfx(S_BOOM)
-            sfx(S_LEVEL)
+            nextLevel()
+        }
+    }
+
+    private fun nextLevel() {
+        level = minOf(level + 1, 1000)
+        kills = 0
+        coins += 5
+        onLevel(level)
+        onCoins(coins)
+        banner = "Dereje $level"
+        bannerT = 2f
+        sfx(S_LEVEL)
+    }
+
+    private fun updateZap(dt: Float) {
+        if (level < 8) return
+        if (zapT > 0f) {
+            zapT -= dt
+            if (!zapHit && zapT in 0f..0.4f && ship + 12 > zapX && ship < zapX + 14) {
+                zapHit = true
+                hurt(ship + 6, 225f)
+            }
+        } else {
+            zapWait -= dt
+            if (zapWait <= 0f) {
+                zapX = (ship - 1f).coerceIn(0f, 146f)
+                zapT = 1.6f
+                zapHit = false
+                zapWait = maxOf(3f, 9f - level / 15f)
+            }
         }
     }
 
@@ -326,16 +364,17 @@ class Game {
         laser -= dt
         if (Random.nextInt(100) < 70) bits += Bit(ship + 5f + Random.nextFloat() * 2f, 228f, Random.nextFloat() * 8 - 4, 30f + Random.nextFloat() * 20, 0.25f, 0xFFFF9A3D, 0.25f, 1.5f)
         if (wait <= 0) {
-            if (twin > 0) {
-                shots += Obj(ship + 1, 214f, 180f)
-                shots += Obj(ship + 9, 214f, 180f)
-            } else shots += Obj(ship + 5, 214f, 180f)
+            val n = shipDef.guns + if (twin > 0) 1 else 0
+            for (i in 0 until n) {
+                val off = i - (n - 1) / 2f
+                shots += Obj(ship + 5 + off * 4f, 214f, 190f, hp = shipDef.dmg, dx = if (n > 2) off * 8f else 0f)
+            }
             if (triple > 0) {
                 shots += Obj(ship + 5, 214f, 170f, dx = -45f)
                 shots += Obj(ship + 5, 214f, 170f, dx = 45f)
             }
             if (homing > 0 && Random.nextInt(100) < 40) shots += Obj(ship + 5, 214f, 120f, kind = 1, hp = 3)
-            wait = if (rapid > 0) 0.12f else 0.25f
+            wait = if (rapid > 0) shipDef.rate / 2 else shipDef.rate
             muzzle = 0.06f
             sfx(S_SHOOT)
         }
@@ -355,48 +394,43 @@ class Game {
             }
         }
         items.removeAll { it.dead || it.y > 240 }
-        if (boss == null && score >= nextBoss) {
-            boss = Boss(60f, -20f, 30 + bossLvl * 15, 30 + bossLvl * 15, 35f + bossLvl * 8f, 1.5f)
-            foes.clear()
-            banner = "Boss geldi!"
-            bannerT = 2f
-            sfx(S_BOSS)
+        updateZap(dt)
+        val bossStage = level % 5 == 0
+        if (boss == null && lives > 0) {
+            if (bossStage && kills >= need / 2) {
+                bossLvl = level / 5 - 1
+                val hp = 30 + minOf(bossLvl, 40) * 18
+                boss = Boss(60f, -20f, hp, hp, 35f + minOf(bossLvl, 10) * 5f, 1.5f)
+                foes.clear()
+                banner = "Boss geldi!"
+                bannerT = 2f
+                sfx(S_BOSS)
+            } else if (!bossStage && kills >= need) nextLevel()
         }
         if (spawn <= 0 && boss == null) {
-            val roll = Random.nextInt(100)
-            val kind = when {
-                score >= 180 && roll < 10 -> 6
-                score >= 120 && roll < 20 -> 5
-                score >= 300 && roll < 28 -> 3
-                score >= 150 && roll < 36 -> 2
-                score >= 100 && roll < 42 -> 4
-                score >= 50 && roll < 68 -> 1
-                else -> 0
-            }
-            val speed = (25 + minOf(score / 10f, 60f)) * dm
-            val v = when (kind) {
-                2 -> speed * 0.6f
-                3 -> speed * 0.5f
-                5 -> speed * 1.2f
-                6 -> speed * 0.6f
-                4 -> speed * 1.8f
-                else -> speed
-            }
-            val pat = Random.nextInt(100)
+            // her derejede täze görnüş açylýar
+            val open = listOf(0 to 1, 1 to 2, 4 to 3, 10 to 4, 2 to 6, 5 to 7, 8 to 9, 6 to 11, 3 to 12, 11 to 14, 9 to 17, 7 to 20)
+                .filter { level >= it.second }
+            val kind = if (Random.nextInt(100) < 30) open.last().first else open.random().first
+            val speed = (26 + minOf(level, 60) * 1.1f) * dm
+            val v = speed * when (kind) { 7 -> 0.4f; 11 -> 0.45f; 3, 9 -> 0.5f; 2, 6 -> 0.6f; 5 -> 1.2f; 10 -> 1.3f; 4 -> 1.7f; else -> 1f }
+            val extra = minOf(level / 25, 6)
+            val hp = extra + when (kind) { 7 -> 6; 10 -> 4; 2, 9 -> 3; 3, 6, 11 -> 2; else -> 1 }
             fun mk(x: Float, y: Float) = Obj(
-                x.coerceIn(0f, 148f), y, v, kind = kind,
-                hp = when (kind) { 2 -> 3; 3, 6 -> 2; else -> 1 },
-                dx = if (kind == 1) 45f else 0f, t = 1f
+                x.coerceIn(0f, 148f), y, v, kind = kind, hp = hp,
+                dx = when (kind) { 1 -> 45f; 10 -> Random.nextFloat() * 50f - 25f; else -> 0f }, t = 1f
             )
+            val pat = Random.nextInt(100)
+            val simple = kind in listOf(0, 1, 4, 8)
             var gap = 1f
-            if (kind != 3 && kind != 2 && score >= 30 && pat < 25) {
+            if (simple && level >= 3 && pat < 20) {
                 for (i in 0 until 5) foes += mk(8f + i * 30f, -8f)
                 gap = 2f
-            } else if (kind != 3 && kind != 2 && score >= 60 && pat < 50) {
+            } else if (simple && level >= 5 && pat < 40) {
                 for (i in -2..2) foes += mk(74f + i * 26f, -8f - Math.abs(i) * 14f)
                 gap = 2f
             } else foes += mk(Random.nextFloat() * 148, -8f)
-            spawn = maxOf(0.35f, 1.1f - score / 600f) * gap / dm
+            spawn = maxOf(0.35f, 1.1f - level * 0.02f) * gap / dm
         }
         for (s in shots) {
             if (s.kind == 1) {
@@ -416,6 +450,14 @@ class Game {
                 f.x = f.x.coerceIn(0f, 148f)
                 f.dx = -f.dx
             }
+            if (f.kind == 8) f.x += sin(time * 5f + f.y / 18f) * 70f * dt
+            if (f.kind == 9 && !f.dead && f.y > 0 && f.y < 130) {
+                f.t -= dt
+                if (f.t <= 0) {
+                    foeShots += Obj(f.x + 5, f.y + 8, 80f, dx = (ship - f.x) * 80f / (220f - f.y))
+                    f.t = 2f
+                }
+            }
             if (f.kind == 3 && !f.dead && f.y > 0 && f.y < 150) {
                 f.t -= dt
                 if (f.t <= 0) {
@@ -430,7 +472,8 @@ class Game {
                 }
             }
             val crash = ship < f.x + 12 && ship + 12 > f.x && f.y + 8 > 220
-            if (!f.dead && (crash || f.y > 232)) {
+            if (!f.dead && f.kind >= 10 && f.y > 240) f.dead = true
+            if (!f.dead && (crash || (f.kind < 10 && f.y > 232))) {
                 f.dead = true
                 hurt(f.x + 6, minOf(f.y + 4, 232f))
             }
