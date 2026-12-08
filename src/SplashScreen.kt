@@ -24,10 +24,12 @@ import kotlin.math.*
 @Composable
 fun SplashScreen(done: () -> Unit) {
     val p = remember { Animatable(0f) }
+    var skipped by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         p.animateTo(1f, tween(10000, easing = LinearEasing))
-        done()
+        if (!skipped) done()
     }
+    Box(Modifier.fillMaxSize().clickable { if (!skipped) { skipped = true; done() } }) {
     SpacePage {
         Spacer(Modifier.weight(1f))
         Logo(200.dp)
@@ -41,5 +43,6 @@ fun SplashScreen(done: () -> Unit) {
                 .background(Brush.horizontalGradient(listOf(CYAN, Color(0xFF9A7CFF), Color(0xFFFF6BCB)))))
         }
         Spacer(Modifier.height(40.dp))
+    }
     }
 }
