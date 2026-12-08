@@ -111,12 +111,20 @@ class Game {
     val playing get() = started && lives > 0 && !paused
 
     fun start() {
-        ship = 74f; score = 0; lives = when (diff) { 0 -> 4; 2 -> 2; else -> 3 }; bombs = 1; combo = 0; comboT = 0f; triple = 0f; homing = 0f; laser = 0f; wait = 0f; spawn = 1f; rest = 0f
+        ship = 74f; score = 0; lives = when (diff) { 0 -> 4; 2 -> 2; else -> 3 } + extraLife; bombs = 1 + extraBomb; combo = 0; comboT = 0f; triple = 0f; homing = 0f; laser = 0f; wait = 0f; spawn = 1f; rest = 0f
         shots.clear(); foes.clear(); bits.clear(); items.clear(); foeShots.clear()
         twin = 0f; rapid = 0f; shield = false; shake = 0f; flash = 0f; muzzle = 0f
         boss = null; bossLvl = 0; nextBoss = 200; newRecord = false
         paused = false; started = true
         banner = "Dereje 1"; bannerT = 1.5f
+    }
+
+    var extraLife = 0
+    var extraBomb = 0
+    var bonus = 1f
+    fun save() {
+        onCoins(coins)
+        if (score > best) { best = score; onBest(best) }
     }
 
     fun toMenu() {
@@ -195,7 +203,7 @@ class Game {
     private fun pick(kind: Int) {
         sfx(S_POWER)
         when (kind) {
-            0 -> twin = 8f
+            0 -> twin = 8f * bonus
             1 -> shield = true
             2 -> lives = minOf(lives + 1, 5)
             3 -> {
@@ -211,10 +219,10 @@ class Game {
                 shake = 0.3f
                 sfx(S_BOOM)
             }
-            4 -> rapid = 8f
-            5 -> triple = 8f
-            6 -> homing = 8f
-            else -> laser = 6f
+            4 -> rapid = 8f * bonus
+            5 -> triple = 8f * bonus
+            6 -> homing = 8f * bonus
+            else -> laser = 6f * bonus
         }
     }
 
