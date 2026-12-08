@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Sfx.init(this)
+        Sfx.volume = getSharedPreferences("asman", 0).getFloat("sfxVol", 1f)
         enableEdgeToEdge()
         setContent { MaterialTheme(colorScheme = darkColorScheme()) { App() } }
     }
