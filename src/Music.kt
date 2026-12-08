@@ -2,6 +2,9 @@ package tm.yyldyz.game
 
 import android.content.Context
 import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
+import kotlin.concurrent.thread
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -30,16 +33,39 @@ object Music {
         f.writeBytes(b.array())
     }
 
-    fun play(ctx: Context) {
-        try {
-            if (player == null) {
-                val f = File(ctx.cacheDir, "music.wav")
-                make(f)
-                player = MediaPlayer().apply { setDataSource(f.absolutePath); isLooping = true; prepare() }
-            }
-            player?.start()
-        } catch (e: Exception) { }
+    private var want = false
+    private var loading = false
+    private var volume = 1f
+
+    fun setVolume(v: Float) {
+        volume = v
+        player?.setVolume(v, v)
     }
 
-    fun stop() { player?.let { if (it.isPlaying) it.pause() } }
+    fun play(ctx: Context) {
+        want = true
+        volume = ctx.getSharedPreferences("asman", 0).getFloat("musicVol", 1f)
+        player?.let { it.setVolume(volume, volume); it.start(); return }
+        if (loading) return
+        loading = true
+        val f = File(ctx.cacheDir, "music.wav")
+        val main = Handler(Looper.getMainLooper())
+        thread {
+            val ok = runCatching { make(f) }.isSuccess
+            main.post {
+                loading = false
+                if (ok) runCatching {
+                    val p = MediaPlayer().apply { setDataSource(f.absolutePath); isLooping = true; prepare() }
+                    p.setVolume(volume, volume)
+                    player = p
+                    if (want) p.start()
+                }
+            }
+        }
+    }
+
+    fun stop() {
+        want = false
+        player?.let { if (it.isPlaying) it.pause() }
+    }
 }
